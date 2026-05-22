@@ -1,0 +1,46 @@
+# Go build artifacts
+/bin/
+/build/
+/dist/
+/out/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.prof
+*.cov
+coverage/
+
+# Root build outputs
+/cresto
+/cresto-helper
+
+# Logs and temp files
+*.log
+*.tmp
+tmp/
+temp/
+.cache/
+
+# DB files (runtime)
+*.db
+*.sqlite
+*.sqlite3
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Editor/IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db

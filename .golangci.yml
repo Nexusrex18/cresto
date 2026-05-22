@@ -1,0 +1,27 @@
+version: "2"
+
+run:
+  timeout: 5m
+  modules-download-mode: readonly
+
+linters:
+  # disable-all: true
+  enable:
+    - errcheck # never ignore errors
+    - govet # go vet checks
+    - staticcheck # advanced static analysis
+    - gosec # security checks (path traversal, exec injection)
+    - exhaustive # exhaustive switch on enums
+    - wrapcheck # errors must be wrapped with context
+    - contextcheck # context must be passed through call chains
+    - nilerr # detect nil error returns that look wrong
+
+  settings:
+    errcheck:
+      check-blank: true # flag assignments to _
+    exhaustive:
+      default-signifies-exhaustive: false
+
+  exclusions:
+    generated: lax
+    warn-unused: true
