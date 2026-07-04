@@ -3,15 +3,15 @@ package discovery
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/Nexusrex18/cresto/internal/types"
 	"github.com/prometheus/procfs"
-	"golang.org/x/sys/unix"
+	// "golang.org/x/sys/unix"
 )
 
 // ProcessDiscovery is the contract for discovering running processes.
@@ -19,7 +19,7 @@ type ProcessDiscovery interface {
 	Scan(ctx context.Context) ([]types.RawProcess, error)
 	Tree(ctx context.Context, pid int) ([]types.RawProcess, error)
 	FDTable(ctx context.Context, pid int) ([]types.FDEntry, error)
-	HasGPUMaps(ctc context.Context, pid int) (bool ,error)
+	HasGPUMaps(ctc context.Context, pid int) (bool, error)
 }
 
 type procScanner struct {
@@ -36,7 +36,7 @@ func (s *procScanner) Scan(ctx context.Context) ([]types.RawProcess, error) {
 	fs, err := procfs.NewFS(s.procRoot)
 	if err != nil {
 		return nil, fmt.Errorf("initialize procfs at %s: %w", s.procRoot, err)
-	} 
+	}
 
 	procs, err := fs.AllProcs()
 	if err != nil {
@@ -46,10 +46,12 @@ func (s *procScanner) Scan(ctx context.Context) ([]types.RawProcess, error) {
 	var rawProcs []types.RawProcess
 	myUID := os.Getuid()
 
-	selfSID, err := unix.Getsid(0)
-	if err != nil {
-		log.Fatalf("Failed to get Session ID: %v", err)
-	}
+	// selfSID, err := unix.Getsid(0)
+	// if err != nil {
+	// 	log.Fatalf("Failed to get Session ID: %v", err)
+	// }
+
+	selfPGRP := syscall.Getpgrp()
 
 	for _, p := range procs {
 		select {
@@ -68,7 +70,11 @@ func (s *procScanner) Scan(ctx context.Context) ([]types.RawProcess, error) {
 			continue
 		}
 
-		if stat.Session == selfSID{
+		if stat.PGRP == selfPGRP {
+			continue
+		}
+
+		if stat.Comm == "systemd" || stat.Comm == "gdm-wayland-ses" || stat.Comm == "gnome-session-b" || stat.Comm == "gnome-shell" || stat.Comm == "zsh" || stat.Comm == "bash" || stat.Comm == "tmux" || stat.Comm == "tmux: server" {
 			continue
 		}
 
@@ -190,9 +196,9 @@ func (s *procScanner) HasGPUMaps(ctx context.Context, pid int) (bool, error) {
 	}
 
 	for _, m := range maps {
-		if strings.Contains(m.Pathname, "amdgpu") || 
-		   strings.Contains(m.Pathname, "kfd") || 
-		   strings.Contains(m.Pathname, "drm") {
+		if strings.Contains(m.Pathname, "amdgpu") ||
+			strings.Contains(m.Pathname, "kfd") ||
+			strings.Contains(m.Pathname, "drm") {
 			return true, nil
 		}
 	}

@@ -112,6 +112,48 @@ func (s *SQLiteStore) GetWorkspaceByName(ctx context.Context, name string) (*typ
 	return &ws, nil
 }
 
+func (s *SQLiteStore) GetWorkspaces(ctx context.Context) ([]*types.Workspace, error) {
+	query := `
+		SELECT id, name, created_at
+		FROM workspaces 
+		ORDER BY created_at DESC
+	`
+
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("query workspaces: %w", err)
+	}
+	defer rows.Close()
+
+	var workspaces []*types.Workspace
+
+	for rows.Next() {
+		ws := &types.Workspace{}
+		var createdAt string
+
+		if err := rows.Scan(&ws.ID, &ws.Name, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan workspace row: %w", err)
+		}
+
+		// t, err := time.Parse(time.RFC3339, createdAt)
+		t, err := time.Parse("2006-01-02 15:04:05", createdAt)
+		if err != nil {
+			t, _ = time.Parse(time.RFC3339, createdAt)
+		}
+		if err == nil {
+			ws.CreatedAt = t
+		}
+
+		workspaces = append(workspaces, ws)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate workspaces: %w", err)
+	}
+
+	return workspaces, nil
+}
+
 // UpdateAppMode allows a user to manually override the restore mode of a saved app.
 func (s *SQLiteStore) UpdateAppMode(ctx context.Context, appID string, mode types.RestoreMode, note string) error {
 	_, err := s.db.ExecContext(ctx, `

@@ -15,6 +15,7 @@ import (
 	"github.com/Nexusrex18/cresto/internal/classifier"
 	"github.com/Nexusrex18/cresto/internal/discovery"
 	"github.com/Nexusrex18/cresto/internal/types"
+	"github.com/Nexusrex18/cresto/internal/tmux"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
@@ -110,6 +111,40 @@ var saveCmd = &cobra.Command{
 		if err := dbStore.SaveWorkspace(ctx, ws); err != nil {
 			slog.Error("failed to persist workspace", "err", err)
 			return fmt.Errorf("failed to save to database: %w", err)
+		}
+
+		fmt.Println("\n📦 Scanning for active tmux sessions...")
+		tmuxAdapter := tmux.NewAdapter()
+
+		tmuxSessions, err := tmuxAdapter.SaveSessions(ctx)
+		if err != nil {
+			fmt.Printf("⚠️ Failed to capture tmux state: %v\n", err)
+		} else if len(tmuxSessions) > 0 {
+			var tmuxAppID string
+			for _, entry := range entries {
+				// Check for your specific tmux string or types.RestoreMode constant
+				if entry.RestoreMode == "tmux" { 
+					tmuxAppID = entry.ID
+					break
+				}
+			}
+
+			if tmuxAppID != "" {
+				for _, sessionData := range tmuxSessions {
+					sessionData.AppEntryID = tmuxAppID 
+					
+					err := dbStore.SaveTmuxSession(ctx, &sessionData) 
+					if err != nil {
+						fmt.Printf("✗ Database error saving tmux session '%s': %v\n", sessionData.SessionName, err)
+					} else {
+						fmt.Printf("✓ Captured tmux session '%s' (%d windows)\n", sessionData.SessionName, len(sessionData.Windows))
+					}
+				}
+			} else {
+				fmt.Println("⚠️ tmux session running, but no tmux app entry was classified by the scanner.")
+			}
+		} else {
+			fmt.Println("ℹ️ No active tmux sessions found.")
 		}
 
 		// 5. User Review Output

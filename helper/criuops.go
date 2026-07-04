@@ -58,7 +58,8 @@ func RestoreTree(imagesDir string) (bool, string, error) {
 		"--log-file", logPath,
 		"--tcp-established",
 		"--shell-job",
-		"--restore-detached", // Detach and let the process run in the background
+		"--ext-unix-sk",
+		"--restore-detached",
 	)
 
 	output, err := cmd.CombinedOutput()

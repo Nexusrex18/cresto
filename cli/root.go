@@ -67,11 +67,11 @@ func init() {
 }
 
 // Phase 1 Stub for `whm list`
-var listCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List all saved workspaces",
-	Run: func(cmd *cobra.Command, args []string) {
-		slog.Info("executed list command", "component", "cli")
-		fmt.Println("Not implemented: listing workspaces")
-	},
-}
+// var listCmd = &cobra.Command{
+// 	Use:   "list",
+// 	Short: "List all saved workspaces",
+// 	Run: func(cmd *cobra.Command, args []string) {
+// 		slog.Info("executed list command", "component", "cli")
+// 		fmt.Println("Not implemented: listing workspaces")
+// 	},
+// }

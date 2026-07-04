@@ -28,8 +28,8 @@ var DefaultRules = []ClassifierRule{
 	{7, "electron", matchElectron, types.RestoreModeRelaunchNative, types.FidelityBestEffort, "generic_electron", "Electron app: relaunch + native recovery assumed"},
 	{8, "tmux_server", matchTmuxServer, types.RestoreModeTmux, types.FidelityNearExact, "tmux", "tmux server: reattach or reconstruct"},
 	{9, "tmux_child", matchTmuxChild, types.RestoreModeTmux, types.FidelityNearExact, "tmux", "tmux pane process: captured in session layout"},
-	{10, "criu_eligible", matchCRIUEligible, types.RestoreModeCRIU, types.FidelityExact, "", "passed all pre-flight checks"},
-	{11, "default", matchAll, types.RestoreModeRelaunch, types.FidelityBestEffort, "generic", "default: generic argv relaunch"},
+	{10, "dev_tools", matchDevTools, types.RestoreModeCRIU, types.FidelityExact, "", "Developer toolchain — explicit CRIU whitelist"},
+	{11, "default", matchAll, types.RestoreModeManual, types.FidelityManual, "generic", "default: generic argv relaunch"},
 }
 
 func matchGPUDeviceFD(proc *types.RawProcess) bool {
@@ -108,8 +108,29 @@ func matchTmuxChild(proc *types.RawProcess) bool {
 	return false
 }
 
-func matchCRIUEligible(proc *types.RawProcess) bool {
-	return true
+//This was the previos implementation i was working with to take every process apart from manual and native as criu but this didnt work cuz some process tries to stick to os very strictly.
+// func matchCRIUEligible(proc *types.RawProcess) bool {
+// 	return true
+// }
+
+func matchDevTools(proc *types.RawProcess) bool {
+	base := filepath.Base(proc.Exe)
+
+	if strings.HasPrefix(base, "python") || strings.HasPrefix(base, "node") {
+		return true
+	}
+
+	devApps := []string{
+		"docker-compose", "go", "nvim", "kubectl", "k9s", "minikube",
+	}
+
+	for _, app := range devApps {
+		if base == app {
+			return true
+		}
+
+	}
+	return false
 }
 
 func matchAll(proc *types.RawProcess) bool {
