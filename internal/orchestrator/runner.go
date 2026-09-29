@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Nexusrex18/cresto/internal/checkpoint"
+	"github.com/Nexusrex18/cresto/internal/desktop"
 	"github.com/Nexusrex18/cresto/internal/relaunch"
 	"github.com/Nexusrex18/cresto/internal/tmux"
 	"github.com/Nexusrex18/cresto/internal/types"
@@ -33,6 +34,7 @@ type Orchestrator struct {
 	registry   *relaunch.Registry
 	tmux       TmuxAdapter
 	store      HistoryStore
+	desktop    desktop.DesktopAdapter
 }
 
 func NewOrchestrator(
@@ -46,13 +48,20 @@ func NewOrchestrator(
 		registry:   registry,
 		tmux:       tmuxAdapter,
 		store:      store,
+		desktop:    desktop.DetectAdapter(),
 	}
+}
+
+func (o *Orchestrator) WithDesktop(d desktop.DesktopAdapter) *Orchestrator {
+	o.desktop = d
+	return o
 }
 
 type RestoreOptions struct {
 	DryRun      bool
 	TimeoutSecs int
 	TargetApp   string
+	OnStart     func(app types.AppEntry)
 	OnOutcome   func(app types.AppEntry, outcome types.RestoreOutcome)
 }
 
@@ -94,6 +103,9 @@ func (o *Orchestrator) Restore(ctx context.Context, ws *types.Workspace, opts Re
 				appCtx, cancel := context.WithTimeout(ctx, timeout)
 				defer cancel()
 
+				if opts.OnStart != nil {
+					opts.OnStart(app)
+				}
 				start := time.Now()
 				outcomes[i] = o.restoreOne(appCtx, &app, opts)
 				outcomes[i].Duration = time.Since(start)
@@ -133,10 +145,22 @@ func (o *Orchestrator) restoreOne(ctx context.Context, app *types.AppEntry, opts
 
 		err := o.checkpoint.RestoreApp(ctx, *app, app.WorkspaceID)
 		if err == nil {
-			return types.RestoreOutcome{
+			outcome := types.RestoreOutcome{
 				AppID: app.ID,
 				Kind:  types.OutcomeRestoredExact,
 			}
+			if app.WindowMeta != nil {
+				if o.desktop != nil && o.desktop.IsAvailable() {
+					res, err := o.desktop.PlaceWindow(ctx, app.WindowMeta, app.PID)
+					if err != nil {
+						slog.Warn("window placement failed for CRIU restore", "app", app.DisplayName, "err", err)
+					}
+					outcome.PlacementResult = res
+				} else {
+					outcome.PlacementResult = types.PlacementUnsupported
+				}
+			}
+			return outcome
 		}
 
 		// ErrKernelChanged fallthrough — do not fail, downgrade to relaunch
@@ -159,13 +183,25 @@ func (o *Orchestrator) restoreOne(ctx context.Context, app *types.AppEntry, opts
 					Error: fmt.Sprintf("kernel changed + relaunch start failed: %v", startErr),
 				}
 			}
-			return types.RestoreOutcome{
+			outcome := types.RestoreOutcome{
 				AppID:      app.ID,
 				Kind:       types.OutcomeRelaunched,
 				PID:        cmd.Process.Pid,
 				PluginUsed: plugin.PluginID(),
 				Note:       "kernel changed since checkpoint — downgraded from CRIU to relaunch",
 			}
+			if app.WindowMeta != nil {
+				if o.desktop != nil && o.desktop.IsAvailable() {
+					res, err := o.desktop.PlaceWindow(ctx, app.WindowMeta, cmd.Process.Pid)
+					if err != nil {
+						slog.Warn("window placement failed", "app", app.DisplayName, "err", err)
+					}
+					outcome.PlacementResult = res
+				} else {
+					outcome.PlacementResult = types.PlacementUnsupported
+				}
+			}
+			return outcome
 		}
 
 		// Any other CRIU error — record as failed, continue restore
@@ -192,13 +228,25 @@ func (o *Orchestrator) restoreOne(ctx context.Context, app *types.AppEntry, opts
 				Error: err.Error(),
 			}
 		}
-		return types.RestoreOutcome{
+		outcome := types.RestoreOutcome{
 			AppID:      app.ID,
 			Kind:       types.OutcomeRelaunched,
 			PID:        cmd.Process.Pid,
 			PluginUsed: plugin.PluginID(),
 			Note:       plugin.RecoveryExpectation(),
 		}
+		if app.WindowMeta != nil {
+			if o.desktop != nil && o.desktop.IsAvailable() {
+				res, err := o.desktop.PlaceWindow(ctx, app.WindowMeta, cmd.Process.Pid)
+				if err != nil {
+					slog.Warn("window placement failed", "app", app.DisplayName, "err", err)
+				}
+				outcome.PlacementResult = res
+			} else {
+				outcome.PlacementResult = types.PlacementUnsupported
+			}
+		}
+		return outcome
 
 	case types.RestoreModeTmux:
 		if o.store == nil || o.tmux == nil {

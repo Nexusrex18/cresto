@@ -38,6 +38,16 @@ const (
 	OutcomeManualRequired    RestoreOutcomeKind = "manual_required"
 )
 
+// PlacementResult describes the outcome of window placement on restore.
+type PlacementResult string
+
+const (
+	PlacementPlaced      PlacementResult = "placed"       // confirmed via IPC
+	PlacementAttempted   PlacementResult = "attempted"    // sent, unconfirmable
+	PlacementUnsupported PlacementResult = "unsupported"  // compositor cannot do this
+	PlacementSkipped     PlacementResult = "skipped"      // no window meta available
+)
+
 // Workspace is the top-level saved state record.
 type Workspace struct {
 	ID          string     `json:"id"` // UUID v4
@@ -82,9 +92,11 @@ type AppEntry struct {
 // WindowMeta holds best-effort window placement hints.
 type WindowMeta struct {
 	WorkspaceIndex int    `json:"workspace_index"`
+	WorkspaceName  string `json:"workspace_name,omitempty"`
 	Monitor        string `json:"monitor"`
 	TitleHint      string `json:"title_hint"`
 	AppClass       string `json:"app_class"`
+	Address        string `json:"address,omitempty"`
 }
 
 // RawProcess is the output of the process scanner before classification.
@@ -112,14 +124,15 @@ type FDEntry struct {
 
 // RestoreOutcome is the result of restoring one AppEntry.
 type RestoreOutcome struct {
-	AppID      string             `json:"app_id"`
-	Kind       RestoreOutcomeKind `json:"kind"`
-	PID        int                `json:"pid,omitempty"`
-	PluginUsed string             `json:"plugin_used,omitempty"`
-	Session    string             `json:"session,omitempty"`
-	Error      string             `json:"error,omitempty"`
-	Note       string             `json:"note,omitempty"`
-	Duration   time.Duration      `json:"duration"`
+	AppID           string             `json:"app_id"`
+	Kind            RestoreOutcomeKind `json:"kind"`
+	PID             int                `json:"pid,omitempty"`
+	PluginUsed      string             `json:"plugin_used,omitempty"`
+	Session         string             `json:"session,omitempty"`
+	Error           string             `json:"error,omitempty"`
+	Note            string             `json:"note,omitempty"`
+	Duration        time.Duration      `json:"duration"`
+	PlacementResult PlacementResult    `json:"placement_result,omitempty"`
 }
 
 // RestoreReport is the full output of a restore operation.

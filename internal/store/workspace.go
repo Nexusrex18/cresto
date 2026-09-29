@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/Nexusrex18/cresto/internal/types"
@@ -34,9 +35,9 @@ func (s *SQLiteStore) SaveWorkspace(ctx context.Context, ws *types.Workspace) er
 			id, workspace_id, display_name, exe_path, argv, cwd, env_hints, 
 			pid, process_tree, desktop_file_id, restore_mode, fidelity, 
 			confidence, startup_order, depends_on, checkpoint_path, 
-			relaunch_plugin, relaunch_args, notes, health_check_cmd, 
+			relaunch_plugin, relaunch_args, notes, window_meta, health_check_cmd, 
 			created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return fmt.Errorf("prepare app_entry stmt: %w", err)
@@ -50,6 +51,13 @@ func (s *SQLiteStore) SaveWorkspace(ctx context.Context, ws *types.Workspace) er
 		dependsJSON, _ := json.Marshal(app.DependsOn)
 		relaunchArgsJSON, _ := json.Marshal(app.RelaunchArgs)
 
+		var windowMetaStr sql.NullString
+		if app.WindowMeta != nil {
+			if b, err := json.Marshal(app.WindowMeta); err == nil {
+				windowMetaStr = sql.NullString{String: string(b), Valid: true}
+			}
+		}
+
 		if app.EnvHints == nil {
 			envJSON = []byte("{}")
 		}
@@ -58,7 +66,7 @@ func (s *SQLiteStore) SaveWorkspace(ctx context.Context, ws *types.Workspace) er
 			app.ID, ws.ID, app.DisplayName, app.ExePath, string(argvJSON), app.Cwd, string(envJSON),
 			app.PID, string(treeJSON), app.DesktopFileID, app.RestoreMode, app.Fidelity,
 			app.Confidence, app.StartupOrder, string(dependsJSON), app.CheckpointPath,
-			app.RelaunchPlugin, string(relaunchArgsJSON), app.Notes, app.HealthCheckCmd,
+			app.RelaunchPlugin, string(relaunchArgsJSON), app.Notes, windowMetaStr, app.HealthCheckCmd,
 			now, now,
 		)
 		if err != nil {
@@ -97,7 +105,7 @@ func (s *SQLiteStore) GetWorkspaceByName(ctx context.Context, name string) (*typ
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, display_name, exe_path, argv, cwd, pid, process_tree, desktop_file_id, 
 		       restore_mode, fidelity, confidence, startup_order, depends_on, 
-		       checkpoint_path, checkpoint_fail_reason, relaunch_plugin, relaunch_args, notes, health_check_cmd
+		       checkpoint_path, checkpoint_fail_reason, relaunch_plugin, relaunch_args, notes, window_meta, health_check_cmd
 		FROM app_entries WHERE workspace_id = ?
 	`, ws.ID)
 	if err != nil {
@@ -108,10 +116,11 @@ func (s *SQLiteStore) GetWorkspaceByName(ctx context.Context, name string) (*typ
 	for rows.Next() {
 		var app types.AppEntry
 		var argvJSON, treeJSON, dependsJSON, relaunchArgsJSON string
+		var windowMetaStr sql.NullString
 		if err := rows.Scan(
 			&app.ID, &app.DisplayName, &app.ExePath, &argvJSON, &app.Cwd, &app.PID, &treeJSON, &app.DesktopFileID,
 			&app.RestoreMode, &app.Fidelity, &app.Confidence, &app.StartupOrder, &dependsJSON,
-			&app.CheckpointPath, &app.CheckpointFailReason, &app.RelaunchPlugin, &relaunchArgsJSON, &app.Notes, &app.HealthCheckCmd,
+			&app.CheckpointPath, &app.CheckpointFailReason, &app.RelaunchPlugin, &relaunchArgsJSON, &app.Notes, &windowMetaStr, &app.HealthCheckCmd,
 		); err != nil {
 			return nil, err
 		}
@@ -120,6 +129,12 @@ func (s *SQLiteStore) GetWorkspaceByName(ctx context.Context, name string) (*typ
 		_ = json.Unmarshal([]byte(treeJSON), &app.ProcessTree)
 		_ = json.Unmarshal([]byte(dependsJSON), &app.DependsOn)
 		_ = json.Unmarshal([]byte(relaunchArgsJSON), &app.RelaunchArgs)
+		if windowMetaStr.Valid && windowMetaStr.String != "" {
+			var wm types.WindowMeta
+			if err := json.Unmarshal([]byte(windowMetaStr.String), &wm); err == nil {
+				app.WindowMeta = &wm
+			}
+		}
 		ws.Apps = append(ws.Apps, app)
 	}
 
@@ -148,7 +163,7 @@ func (s *SQLiteStore) GetWorkspaceByID(ctx context.Context, id string) (*types.W
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, display_name, exe_path, argv, cwd, pid, process_tree, desktop_file_id, 
 		       restore_mode, fidelity, confidence, startup_order, depends_on, 
-		       checkpoint_path, checkpoint_fail_reason, relaunch_plugin, relaunch_args, notes, health_check_cmd
+		       checkpoint_path, checkpoint_fail_reason, relaunch_plugin, relaunch_args, notes, window_meta, health_check_cmd
 		FROM app_entries WHERE workspace_id = ?
 	`, ws.ID)
 	if err != nil {
@@ -159,10 +174,11 @@ func (s *SQLiteStore) GetWorkspaceByID(ctx context.Context, id string) (*types.W
 	for rows.Next() {
 		var app types.AppEntry
 		var argvJSON, treeJSON, dependsJSON, relaunchArgsJSON string
+		var windowMetaStr sql.NullString
 		if err := rows.Scan(
 			&app.ID, &app.DisplayName, &app.ExePath, &argvJSON, &app.Cwd, &app.PID, &treeJSON, &app.DesktopFileID,
 			&app.RestoreMode, &app.Fidelity, &app.Confidence, &app.StartupOrder, &dependsJSON,
-			&app.CheckpointPath, &app.CheckpointFailReason, &app.RelaunchPlugin, &relaunchArgsJSON, &app.Notes, &app.HealthCheckCmd,
+			&app.CheckpointPath, &app.CheckpointFailReason, &app.RelaunchPlugin, &relaunchArgsJSON, &app.Notes, &windowMetaStr, &app.HealthCheckCmd,
 		); err != nil {
 			return nil, err
 		}
@@ -171,6 +187,12 @@ func (s *SQLiteStore) GetWorkspaceByID(ctx context.Context, id string) (*types.W
 		_ = json.Unmarshal([]byte(treeJSON), &app.ProcessTree)
 		_ = json.Unmarshal([]byte(dependsJSON), &app.DependsOn)
 		_ = json.Unmarshal([]byte(relaunchArgsJSON), &app.RelaunchArgs)
+		if windowMetaStr.Valid && windowMetaStr.String != "" {
+			var wm types.WindowMeta
+			if err := json.Unmarshal([]byte(windowMetaStr.String), &wm); err == nil {
+				app.WindowMeta = &wm
+			}
+		}
 		ws.Apps = append(ws.Apps, app)
 	}
 
@@ -492,6 +514,30 @@ func (s *SQLiteStore) SaveRestoreHistory(ctx context.Context, report *types.Rest
 	)
 	if err != nil {
 		return fmt.Errorf("insert restore history: %w", err)
+	}
+	return nil
+}
+
+// DeleteWorkspace deletes a workspace, its associated apps, and checkpoint artifacts from the store and disk.
+func (s *SQLiteStore) DeleteWorkspace(ctx context.Context, id string) error {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT ca.images_dir FROM checkpoint_artifacts ca
+		JOIN app_entries ae ON ca.app_entry_id = ae.id
+		WHERE ae.workspace_id = ?
+	`, id)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var imgDir string
+			if err := rows.Scan(&imgDir); err == nil && imgDir != "" {
+				_ = os.RemoveAll(imgDir)
+			}
+		}
+	}
+
+	_, err = s.db.ExecContext(ctx, `DELETE FROM workspaces WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete workspace: %w", err)
 	}
 	return nil
 }

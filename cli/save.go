@@ -14,6 +14,7 @@ import (
 
 	"github.com/Nexusrex18/cresto/internal/checkpoint"
 	"github.com/Nexusrex18/cresto/internal/classifier"
+	"github.com/Nexusrex18/cresto/internal/desktop"
 	"github.com/Nexusrex18/cresto/internal/discovery"
 	"github.com/Nexusrex18/cresto/internal/types"
 	"github.com/Nexusrex18/cresto/internal/tmux"
@@ -100,6 +101,24 @@ var saveCmd = &cobra.Command{
 
 		workspaceID := uuid.NewString()
 		now := time.Now().UTC()
+
+		desktopAdapter := desktop.DetectAdapter()
+		if desktopAdapter.IsAvailable() {
+			for i := range entries {
+				meta, err := desktopAdapter.CaptureWindow(ctx, entries[i].PID)
+				if err == nil && meta != nil {
+					entries[i].WindowMeta = meta
+				} else {
+					for _, childPID := range entries[i].ProcessTree {
+						childMeta, childErr := desktopAdapter.CaptureWindow(ctx, childPID)
+						if childErr == nil && childMeta != nil {
+							entries[i].WindowMeta = childMeta
+							break
+						}
+					}
+				}
+			}
+		}
 
 		for i := range entries {
 			entries[i].ID = uuid.NewString()

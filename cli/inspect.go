@@ -103,6 +103,21 @@ var inspectCmd = &cobra.Command{
 				}
 			}
 
+			if app.WindowMeta != nil && (app.WindowMeta.WorkspaceIndex > 0 || app.WindowMeta.WorkspaceName != "") {
+				wsTarget := fmt.Sprintf("ws: %d", app.WindowMeta.WorkspaceIndex)
+				if app.WindowMeta.WorkspaceIndex <= 0 && app.WindowMeta.WorkspaceName != "" {
+					wsTarget = fmt.Sprintf("ws: %s", app.WindowMeta.WorkspaceName)
+				}
+				if app.WindowMeta.AppClass != "" {
+					wsTarget += fmt.Sprintf(" (%s)", app.WindowMeta.AppClass)
+				}
+				if details != "" {
+					details += fmt.Sprintf(" | %s", wsTarget)
+				} else {
+					details = wsTarget
+				}
+			}
+
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
 				app.DisplayName,
 				strings.ToUpper(string(app.RestoreMode)),

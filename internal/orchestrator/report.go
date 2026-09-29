@@ -16,6 +16,16 @@ type CheckpointArtifactReader interface {
 	GetCheckpointArtifact(ctx context.Context, appEntryID string) (*types.CheckpointArtifact, error)
 }
 
+func formatWorkspaceTarget(meta *types.WindowMeta) string {
+	if meta == nil {
+		return ""
+	}
+	if meta.WorkspaceIndex > 0 {
+		return fmt.Sprintf("%d", meta.WorkspaceIndex)
+	}
+	return meta.WorkspaceName
+}
+
 func PrintDryRunPlan(ws *types.Workspace, registry *relaunch.Registry, store CheckpointArtifactReader, targetApp string) {
 	fmt.Printf("Restore plan for workspace %q (%d apps)\n", ws.Name, len(ws.Apps))
 	fmt.Println(strings.Repeat("─", 70))
@@ -28,6 +38,11 @@ func PrintDryRunPlan(ws *types.Workspace, registry *relaunch.Registry, store Che
 			continue
 		}
 
+		wsTarget := ""
+		if app.WindowMeta != nil && (app.WindowMeta.WorkspaceIndex > 0 || app.WindowMeta.WorkspaceName != "") {
+			wsTarget = fmt.Sprintf(" [target ws: %s]", formatWorkspaceTarget(app.WindowMeta))
+		}
+
 		switch app.RestoreMode {
 		case types.RestoreModeCRIU:
 			artifact, err := store.GetCheckpointArtifact(context.Background(), app.ID)
@@ -37,11 +52,11 @@ func PrintDryRunPlan(ws *types.Workspace, registry *relaunch.Registry, store Che
 			}
 			age := time.Since(artifact.CreatedAt)
 			if artifact.KernelVersion != currentKernel {
-				fmt.Printf("  ⚠ %-20s [CRIU→RELAUNCH]  kernel changed (%s → %s)\n",
-					app.DisplayName, artifact.KernelVersion, currentKernel)
+				fmt.Printf("  ⚠ %-20s [CRIU→RELAUNCH]  kernel changed (%s → %s)%s\n",
+					app.DisplayName, artifact.KernelVersion, currentKernel, wsTarget)
 			} else {
-				fmt.Printf("  ✓ %-20s [CRIU]          exact restore   age: %s\n",
-					app.DisplayName, age.Round(time.Minute))
+				fmt.Printf("  ✓ %-20s [CRIU]          exact restore   age: %s%s\n",
+					app.DisplayName, age.Round(time.Minute), wsTarget)
 			}
 
 		case types.RestoreModeRelaunch, types.RestoreModeRelaunchNative:
@@ -51,8 +66,8 @@ func PrintDryRunPlan(ws *types.Workspace, registry *relaunch.Registry, store Che
 					app.DisplayName, app.ExePath)
 				continue
 			}
-			fmt.Printf("  ↻ %-20s [RELAUNCH]      best-effort     plugin: %s\n",
-				app.DisplayName, plugin.PluginID())
+			fmt.Printf("  ↻ %-20s [RELAUNCH]      best-effort     plugin: %s%s\n",
+				app.DisplayName, plugin.PluginID(), wsTarget)
 			if app.Notes != "" {
 				fmt.Printf("    ⚠ note: %s\n", app.Notes)
 			}
@@ -82,12 +97,35 @@ func PrintRestoreReport(report *types.RestoreReport, appsByID map[string]types.A
 func PrintOutcomeLine(app types.AppEntry, outcome types.RestoreOutcome) {
 	switch outcome.Kind {
 	case types.OutcomeRestoredExact:
-		fmt.Printf("  ✓ %-20s [CRIU]          exact restore\n", app.DisplayName)
+		wsInfo := ""
+		if app.WindowMeta != nil && (app.WindowMeta.WorkspaceIndex > 0 || app.WindowMeta.WorkspaceName != "") {
+			target := formatWorkspaceTarget(app.WindowMeta)
+			switch outcome.PlacementResult {
+			case types.PlacementPlaced:
+				wsInfo = fmt.Sprintf(" [ws: %s ✓]", target)
+			case types.PlacementAttempted:
+				wsInfo = fmt.Sprintf(" [ws: %s (attempted)]", target)
+			case types.PlacementUnsupported:
+				wsInfo = fmt.Sprintf(" [ws: %s (unsupported)]", target)
+			}
+		}
+		fmt.Printf("  ✓ %-20s [CRIU]          exact restore%s\n", app.DisplayName, wsInfo)
 
 	case types.OutcomeRelaunched:
 		extra := ""
 		if outcome.PID > 0 {
 			extra = fmt.Sprintf("pid=%d", outcome.PID)
+		}
+		if app.WindowMeta != nil && (app.WindowMeta.WorkspaceIndex > 0 || app.WindowMeta.WorkspaceName != "") {
+			target := formatWorkspaceTarget(app.WindowMeta)
+			switch outcome.PlacementResult {
+			case types.PlacementPlaced:
+				extra += fmt.Sprintf(" [ws: %s ✓]", target)
+			case types.PlacementAttempted:
+				extra += fmt.Sprintf(" [ws: %s (attempted)]", target)
+			case types.PlacementUnsupported:
+				extra += fmt.Sprintf(" [ws: %s (unsupported)]", target)
+			}
 		}
 		if app.Cwd != "" {
 			extra += "   " + app.Cwd

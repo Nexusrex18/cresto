@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/Nexusrex18/cresto/internal/store"
+	"github.com/Nexusrex18/cresto/tui"
 	"github.com/spf13/cobra"
 )
 
@@ -17,9 +18,10 @@ var (
 )
 
 var rootCmd = &cobra.Command{
-	Use:   "whm",
-	Short: "Workspace Hibernation Manager",
-	Long:  "A developer-focused desktop tool to save and restore complete working environments.",
+	Use:     "cresto",
+	Aliases: []string{"whm"},
+	Short:   "Workspace Hibernation Manager",
+	Long:    "A developer-focused desktop tool to save and restore complete working environments.",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// Initialize the SQLite Store and run migrations
 		dataDir := filepath.Join(os.Getenv("HOME"), ".local", "share", "cresto")
@@ -50,6 +52,9 @@ var rootCmd = &cobra.Command{
 
 		return nil
 	},
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return tui.RunBrowser(dbStore)
+	},
 }
 
 func Execute() {
@@ -61,9 +66,6 @@ func Execute() {
 
 func init() {
 	rootCmd.PersistentFlags().BoolVar(&debug, "debug", false, "Enable debug logging")
-
-	// Register subcommands
-	rootCmd.AddCommand(listCmd)
 }
 
 // Phase 1 Stub for `whm list`
