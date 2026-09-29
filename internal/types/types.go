@@ -163,3 +163,15 @@ type TmuxPane struct {
     CurrentCommand string `json:"current_command"`
     AutoRerun      bool   `json:"auto_rerun"` // user-tagged: safe to replay on restore
 }
+
+// CheckpointArtifact stores metadata about a CRIU checkpoint on disk.
+type CheckpointArtifact struct {
+	ID            string    `json:"id"`
+	AppEntryID    string    `json:"app_entry_id"`
+	ImagesDir     string    `json:"images_dir"`
+	KernelVersion string    `json:"kernel_version"`
+	GlibcVersion  string    `json:"glibc_version"`
+	CreatedAt     time.Time `json:"created_at"`
+	SizeBytes     int64     `json:"size_bytes"`
+	Valid         bool      `json:"valid"`
+}

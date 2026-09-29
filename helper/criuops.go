@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 func RunCriuCheck(pid int) (bool, string) {
@@ -22,9 +23,16 @@ func RunCriuCheck(pid int) (bool, string) {
 	return true, "CRIU dry-run passed"
 }
 
-func DumpTree(pid int, imagesDir string) (bool, string, error) {
+type CheckpointResult struct {
+	Success       bool
+	LogPath       string
+	KernelVersion string
+	ErrorDetail   string
+}
+
+func DumpTree(pid int, imagesDir string) (*CheckpointResult, error) {
 	if err := os.MkdirAll(imagesDir, 0700); err != nil {
-		return false, "", fmt.Errorf("failed to create images dir: %w", err)
+		return &CheckpointResult{Success: false, ErrorDetail: err.Error()}, fmt.Errorf("failed to create images dir: %w", err)
 	}
 
 	logPath := filepath.Join(imagesDir, "criu-dump.log")
@@ -38,15 +46,28 @@ func DumpTree(pid int, imagesDir string) (bool, string, error) {
 		"--tcp-established", // Handle established TCP connections
 		"--shell-job",       // Allow session leader checkpointing
 		"--ext-unix-sk",     // Allow external Unix sockets
-		// "--file-locks",
 	)
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return false, string(output), fmt.Errorf("criu dump failed: %w", err)
+		return &CheckpointResult{
+			Success:     false,
+			LogPath:     logPath,
+			ErrorDetail: string(output),
+		}, fmt.Errorf("criu dump failed: %w", err)
 	}
 
-	return true, logPath, nil
+	out, err := exec.Command("uname", "-r").Output()
+	kernelVer := ""
+	if err == nil {
+		kernelVer = strings.TrimSpace(string(out))
+	}
+
+	return &CheckpointResult{
+		Success:       true,
+		LogPath:       logPath,
+		KernelVersion: kernelVer,
+	}, nil
 }
 
 func RestoreTree(imagesDir string) (bool, string, error) {

@@ -79,3 +79,56 @@ func TestClassifierRules(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyWithExclusions(t *testing.T) {
+	engine := NewEngine()
+	procs := []types.RawProcess{
+		{
+			PID:     5555,
+			Exe:     "/usr/bin/nvim",
+			Cmdline: []string{"nvim", "main.go"},
+			Comm:    "nvim",
+		},
+		{
+			PID:     6666,
+			Exe:     "/usr/bin/unknown-app",
+			Cmdline: []string{"unknown-app"},
+			Comm:    "unknown-app",
+			FDs: []types.FDEntry{
+				{Target: "/dev/pts/1"}, // Interactive TTY
+			},
+		},
+	}
+
+	excludePIDs := map[int]bool{
+		5555: true, // nvim is running in a tmux pane
+	}
+
+	entries, err := engine.ClassifyWithExclusions(context.Background(), procs, excludePIDs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 entries, got %d", len(entries))
+	}
+
+	// 5555 should be RestoreModeTmux
+	var nvimEntry, unknownEntry *types.AppEntry
+	for i := range entries {
+		if entries[i].PID == 5555 {
+			nvimEntry = &entries[i]
+		}
+		if entries[i].PID == 6666 {
+			unknownEntry = &entries[i]
+		}
+	}
+
+	if nvimEntry == nil || nvimEntry.RestoreMode != types.RestoreModeTmux {
+		t.Errorf("expected nvim in tmux pane to be RestoreModeTmux, got %+v", nvimEntry)
+	}
+
+	if unknownEntry == nil || unknownEntry.RestoreMode != types.RestoreModeRelaunch {
+		t.Errorf("expected unknown app with TTY to fall back to RestoreModeRelaunch, got %+v", unknownEntry)
+	}
+}

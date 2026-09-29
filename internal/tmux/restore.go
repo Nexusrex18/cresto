@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"strings"
 
 	"github.com/Nexusrex18/cresto/internal/types"
 )
@@ -14,6 +15,19 @@ type TmuxRestoreOutcome struct {
 	WindowsCreated int
 	PanesCreated   int
 	Error          string
+}
+
+func isDefaultShell(cmd string) bool {
+	base := strings.ToLower(cmd)
+	if idx := strings.LastIndex(base, "/"); idx != -1 {
+		base = base[idx+1:]
+	}
+	switch base {
+	case "bash", "zsh", "sh", "fish", "csh", "tcsh", "dash", "ksh":
+		return true
+	default:
+		return false
+	}
 }
 
 func (a *tmuxAdapter) RestoreSession(ctx context.Context, data *types.TmuxSessionData) (*TmuxRestoreOutcome, error) {
@@ -54,11 +68,21 @@ func (a *tmuxAdapter) RestoreSession(ctx context.Context, data *types.TmuxSessio
 		winTarget := fmt.Sprintf("%s:%d", data.SessionName, wIdx)
 
 		for pIdx, pane := range window.Panes {
+			paneTarget := fmt.Sprintf("%s:%d.%d", data.SessionName, wIdx, pIdx)
 			if pIdx > 0 {
 				cmd := exec.CommandContext(ctx, "tmux", "split-window", "-t", winTarget, "-c", pane.Cwd)
 				_ = cmd.Run()
 			}
 			outcome.PanesCreated++
+
+			// AutoRerun gate: only replay pane commands if explicitly enabled and not a standard shell
+			if pane.AutoRerun && strings.TrimSpace(pane.CurrentCommand) != "" {
+				cmdName := strings.TrimSpace(pane.CurrentCommand)
+				if !isDefaultShell(cmdName) {
+					runCmd := exec.CommandContext(ctx, "tmux", "send-keys", "-t", paneTarget, cmdName, "C-m")
+					_ = runCmd.Run()
+				}
+			}
 		}
 
 		if window.Layout != "" {

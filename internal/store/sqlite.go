@@ -40,6 +40,13 @@ func NewSQLiteStore(dsn string) (*SQLiteStore, error) {
 	return store, nil
 }
 
+func (s *SQLiteStore) Close() error {
+	if s.db != nil {
+		return s.db.Close()
+	}
+	return nil
+}
+
 func (s *SQLiteStore) migrate() error {
 	// Create schema_version table if it doesn't exist on fresh DB
 	_, err := s.db.Exec(`

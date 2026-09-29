@@ -45,3 +45,7 @@ go.work.sum
 # OS
 .DS_Store
 Thumbs.db
+
+# Local plan files
+/notes
+/home.md

@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/Nexusrex18/cresto/internal/build"
 	"github.com/godbus/dbus/v5"
+	"github.com/godbus/dbus/v5/prop"
 )
 
 const (
@@ -15,6 +17,10 @@ const (
 
 type CriuHelper struct{}
 
+func (h *CriuHelper) GetVersion() (string, *dbus.Error) {
+	return build.Version, nil
+}
+
 func (h *CriuHelper) ValidateProcess(caller dbus.Sender, rootPID uint32) (bool, string, *dbus.Error) {
 	slog.Info("ValidateProcess requested", "pid", rootPID, "caller", caller)
 
@@ -23,19 +29,19 @@ func (h *CriuHelper) ValidateProcess(caller dbus.Sender, rootPID uint32) (bool, 
 	return eligible, reason, nil
 }
 
-func (h *CriuHelper) CheckpointTree(caller dbus.Sender, rootPID uint32, imagesDir string, workspaceID string) (bool, string, string, *dbus.Error){
+func (h *CriuHelper) CheckpointTree(caller dbus.Sender, rootPID uint32, imagesDir string, workspaceID string) (bool, string, string, string, *dbus.Error) {
 	slog.Info("CheckpointTree requested", "pid", rootPID, "workspace", workspaceID)
 
-	success, logPath, err := DumpTree(int(rootPID), imagesDir)
+	res, err := DumpTree(int(rootPID), imagesDir)
 	if err != nil {
-		slog.Error("Checkpoint failed", "err", err, "output", logPath)
-		return false, "", logPath, dbus.MakeFailedError(err)
+		slog.Error("Checkpoint failed", "err", err, "output", res.LogPath)
+		return false, res.LogPath, "", res.ErrorDetail, dbus.MakeFailedError(err)
 	}
 
-	return success, logPath, "", nil
+	return res.Success, res.LogPath, res.KernelVersion, "", nil
 }
 
-func (h *CriuHelper) RestoreTree(caller dbus.Sender, imagesDir string, workspaceID string) (bool, string, string, *dbus.Error){
+func (h *CriuHelper) RestoreTree(caller dbus.Sender, imagesDir string, workspaceID string) (bool, string, string, *dbus.Error) {
 	slog.Info("RestoreTree requested", "workspace", workspaceID)
 
 	success, logPath, err := RestoreTree(imagesDir)
@@ -66,6 +72,20 @@ func (s *Server) Start() error {
 	err = conn.Export(helperImpl, ObjPath, Interface)
 	if err != nil {
 		return fmt.Errorf("export dbus interface: %w", err)
+	}
+
+	propsSpec := prop.Map{
+		Interface: {
+			"Version": {
+				Value:    build.Version,
+				Writable: false,
+				Emit:     prop.EmitFalse,
+			},
+		},
+	}
+	_, err = prop.Export(conn, dbus.ObjectPath(ObjPath), propsSpec)
+	if err != nil {
+		slog.Warn("failed to export dbus properties", "err", err)
 	}
 
 	reply, err := conn.RequestName(DestName, dbus.NameFlagDoNotQueue)

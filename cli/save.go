@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
@@ -19,6 +20,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
+
+var saveTags []string
 
 var saveCmd = &cobra.Command{
 	Use:   "save [name]",
@@ -39,9 +42,18 @@ var saveCmd = &cobra.Command{
 			return fmt.Errorf("failed to scan processes: %w", err)
 		}
 
-		// 2. Classification
+		// 2. Query tmux pane PIDs BEFORE classification
+		// Any process running inside a tmux pane belongs to tmux restore, not CRIU
+		tmuxAdapter := tmux.NewAdapter()
+		tmuxPanePIDs, err := tmuxAdapter.GetPanePIDs(ctx)
+		if err != nil {
+			slog.Warn("could not get tmux pane PIDs — tmux processes may be misclassified", "err", err)
+			tmuxPanePIDs = map[int]bool{}
+		}
+
+		// 3. Classification with exclusions
 		engine := classifier.NewEngine()
-		entries, err := engine.Classify(ctx, procs)
+		entries, err := engine.ClassifyWithExclusions(ctx, procs, tmuxPanePIDs)
 		if err != nil {
 			return fmt.Errorf("failed to classify processes: %w", err)
 		}
@@ -96,16 +108,62 @@ var saveCmd = &cobra.Command{
 			entries[i].UpdatedAt = now
 		}
 
+		tags := saveTags
+		if tags == nil {
+			tags = []string{}
+		}
+
 		ws := &types.Workspace{
 			ID:          workspaceID,
 			Name:        workspaceName,
 			Description: "Saved via CLI",
-			Tags:        []string{},
+			Tags:        tags,
 			Apps:        entries,
 			CreatedAt:   now,
 			UpdatedAt:   now,
 			SchemaVer:   1,
 		}
+
+		fmt.Println("\n📦 Scanning for active tmux sessions...")
+		tmuxSessions, err := tmuxAdapter.SaveSessions(ctx)
+		if err != nil {
+			fmt.Printf("⚠️ Failed to capture tmux state: %v\n", err)
+		} else if len(tmuxSessions) > 0 {
+			tmuxExe, _ := exec.LookPath("tmux")
+			if tmuxExe == "" {
+				tmuxExe = "/usr/bin/tmux"
+			}
+
+			// If classifier found a generic tmux entry, remove it so we can insert per-session entries
+			var filteredEntries []types.AppEntry
+			for _, e := range entries {
+				if e.RestoreMode != types.RestoreModeTmux {
+					filteredEntries = append(filteredEntries, e)
+				}
+			}
+			entries = filteredEntries
+
+			for i := range tmuxSessions {
+				sessionAppID := uuid.NewString()
+				tmuxSessions[i].AppEntryID = sessionAppID
+
+				entries = append(entries, types.AppEntry{
+					ID:          sessionAppID,
+					WorkspaceID: workspaceID,
+					DisplayName: fmt.Sprintf("tmux: %s", tmuxSessions[i].SessionName),
+					ExePath:     tmuxExe,
+					RestoreMode: types.RestoreModeTmux,
+					Fidelity:    types.FidelityNearExact,
+					Confidence:  1.0,
+					CreatedAt:   now,
+					UpdatedAt:   now,
+				})
+			}
+		} else {
+			fmt.Println("ℹ️ No active tmux sessions found.")
+		}
+
+		ws.Apps = entries
 
 		// 4. Persistence
 		if err := dbStore.SaveWorkspace(ctx, ws); err != nil {
@@ -113,38 +171,15 @@ var saveCmd = &cobra.Command{
 			return fmt.Errorf("failed to save to database: %w", err)
 		}
 
-		fmt.Println("\n📦 Scanning for active tmux sessions...")
-		tmuxAdapter := tmux.NewAdapter()
-
-		tmuxSessions, err := tmuxAdapter.SaveSessions(ctx)
-		if err != nil {
-			fmt.Printf("⚠️ Failed to capture tmux state: %v\n", err)
-		} else if len(tmuxSessions) > 0 {
-			var tmuxAppID string
-			for _, entry := range entries {
-				// Check for your specific tmux string or types.RestoreMode constant
-				if entry.RestoreMode == "tmux" { 
-					tmuxAppID = entry.ID
-					break
+		if len(tmuxSessions) > 0 {
+			for _, sessionData := range tmuxSessions {
+				err := dbStore.SaveTmuxSession(ctx, &sessionData)
+				if err != nil {
+					fmt.Printf("✗ Database error saving tmux session '%s': %v\n", sessionData.SessionName, err)
+				} else {
+					fmt.Printf("✓ Captured tmux session '%s' (%d windows)\n", sessionData.SessionName, len(sessionData.Windows))
 				}
 			}
-
-			if tmuxAppID != "" {
-				for _, sessionData := range tmuxSessions {
-					sessionData.AppEntryID = tmuxAppID 
-					
-					err := dbStore.SaveTmuxSession(ctx, &sessionData) 
-					if err != nil {
-						fmt.Printf("✗ Database error saving tmux session '%s': %v\n", sessionData.SessionName, err)
-					} else {
-						fmt.Printf("✓ Captured tmux session '%s' (%d windows)\n", sessionData.SessionName, len(sessionData.Windows))
-					}
-				}
-			} else {
-				fmt.Println("⚠️ tmux session running, but no tmux app entry was classified by the scanner.")
-			}
-		} else {
-			fmt.Println("ℹ️ No active tmux sessions found.")
 		}
 
 		// 5. User Review Output
@@ -181,7 +216,7 @@ var saveCmd = &cobra.Command{
 			defer client.(interface{ Close() }).Close()
 
 			dataDir := filepath.Join(os.Getenv("HOME"), ".local", "share", "cresto")
-			manager := checkpoint.NewManager(client, dataDir)
+			manager := checkpoint.NewManagerWithStore(client, dataDir, dbStore)
 
 			fmt.Printf("\nExecuting CRIU Checkpoints...\n")
 			err = manager.CheckpointWorkspace(ctx, ws)
@@ -197,5 +232,6 @@ var saveCmd = &cobra.Command{
 }
 
 func init() {
+	saveCmd.Flags().StringSliceVar(&saveTags, "tag", nil, "Tags to attach to workspace (can be specified multiple times)")
 	rootCmd.AddCommand(saveCmd)
 }

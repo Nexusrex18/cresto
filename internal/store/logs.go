@@ -2,8 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"strings"
+	"time"
 )
 
 type SQLiteLogHandler struct {
@@ -64,4 +68,66 @@ func (h *SQLiteLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h *SQLiteLogHandler) WithGroup(name string) slog.Handler {
 	return h
+}
+
+type LogEntry struct {
+	ID        int64     `json:"id"`
+	Timestamp time.Time `json:"timestamp"`
+	Level     string    `json:"level"`
+	Component string    `json:"component"`
+	Message   string    `json:"message"`
+	Context   string    `json:"context"`
+}
+
+type LogFilter struct {
+	Level     string
+	Component string
+	Workspace string
+	Limit     int
+}
+
+func (s *SQLiteStore) GetLogs(ctx context.Context, filter LogFilter) ([]LogEntry, error) {
+	query := "SELECT id, ts, level, component, message, context FROM logs WHERE 1=1"
+	var args []any
+
+	if filter.Level != "" {
+		query += " AND level = ?"
+		args = append(args, strings.ToLower(filter.Level))
+	}
+	if filter.Component != "" {
+		query += " AND component = ?"
+		args = append(args, filter.Component)
+	}
+	if filter.Workspace != "" {
+		query += " AND (message LIKE ? OR context LIKE ?)"
+		pattern := "%" + filter.Workspace + "%"
+		args = append(args, pattern, pattern)
+	}
+
+	query += " ORDER BY ts DESC"
+	if filter.Limit > 0 {
+		query += fmt.Sprintf(" LIMIT %d", filter.Limit)
+	} else {
+		query += " LIMIT 100"
+	}
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query logs: %w", err)
+	}
+	defer rows.Close()
+
+	var logs []LogEntry
+	for rows.Next() {
+		var l LogEntry
+		var ts int64
+		var ctxStr sql.NullString
+		if err := rows.Scan(&l.ID, &ts, &l.Level, &l.Component, &l.Message, &ctxStr); err != nil {
+			return nil, err
+		}
+		l.Timestamp = time.Unix(ts, 0).UTC()
+		l.Context = ctxStr.String
+		logs = append(logs, l)
+	}
+	return logs, rows.Err()
 }

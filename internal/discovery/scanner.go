@@ -74,7 +74,7 @@ func (s *procScanner) Scan(ctx context.Context) ([]types.RawProcess, error) {
 			continue
 		}
 
-		if stat.Comm == "systemd" || stat.Comm == "gdm-wayland-ses" || stat.Comm == "gnome-session-b" || stat.Comm == "gnome-shell" || stat.Comm == "zsh" || stat.Comm == "bash" || stat.Comm == "tmux" || stat.Comm == "tmux: server" {
+		if stat.Comm == "systemd" || stat.Comm == "gdm-wayland-ses" || stat.Comm == "gnome-session-b" || stat.Comm == "gnome-shell" || stat.Comm == "zsh" || stat.Comm == "bash" {
 			continue
 		}
 

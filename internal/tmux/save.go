@@ -12,6 +12,32 @@ import (
 	"github.com/Nexusrex18/cresto/internal/types"
 )
 
+// GetPanePIDs returns a set of all PIDs currently running inside any tmux pane.
+// These must be excluded from CRIU classification.
+func (a *tmuxAdapter) GetPanePIDs(ctx context.Context) (map[int]bool, error) {
+	if !a.ServerAlive(ctx) {
+		return map[int]bool{}, nil
+	}
+
+	out, err := exec.CommandContext(ctx, "tmux", "list-panes", "-a", "-F", "#{pane_pid}").Output()
+	if err != nil {
+		return map[int]bool{}, nil
+	}
+
+	pids := map[int]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		pid, err := strconv.Atoi(line)
+		if err == nil {
+			pids[pid] = true
+		}
+	}
+	return pids, nil
+}
+
 func (a *tmuxAdapter) SaveSessions(ctx context.Context) ([]types.TmuxSessionData, error) {
 	if !a.ServerAlive(ctx) {
 		return nil, nil

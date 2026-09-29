@@ -9,6 +9,7 @@ import (
 
 type Adapter interface {
 	ServerAlive(ctx context.Context) bool
+	GetPanePIDs(ctx context.Context) (map[int]bool, error)
 	SaveSessions(ctx context.Context) ([]types.TmuxSessionData, error)
 	RestoreSession(ctx context.Context, data *types.TmuxSessionData) (*TmuxRestoreOutcome, error)
 }
