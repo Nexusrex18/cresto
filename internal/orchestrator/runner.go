@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -60,18 +61,52 @@ func (o *Orchestrator) WithDesktop(d desktop.DesktopAdapter) *Orchestrator {
 type RestoreOptions struct {
 	DryRun      bool
 	TimeoutSecs int
-	TargetApp   string
+	TargetApp   string   // legacy single-app filter
+	TargetApps  []string // multi-app include filter
+	ExcludeApps []string // exclude filter
 	OnStart     func(app types.AppEntry)
 	OnOutcome   func(app types.AppEntry, outcome types.RestoreOutcome)
 }
 
 func (o *Orchestrator) Restore(ctx context.Context, ws *types.Workspace, opts RestoreOptions) (*types.RestoreReport, error) {
-	// Filter apps if targetApp is provided
+	// Filter apps if targetApp / TargetApps / ExcludeApps is provided
 	var targetApps []types.AppEntry
 	for _, app := range ws.Apps {
-		if opts.TargetApp != "" && !strings.Contains(strings.ToLower(app.DisplayName), strings.ToLower(opts.TargetApp)) {
+		name := strings.ToLower(app.DisplayName)
+		base := strings.ToLower(filepath.Base(app.ExePath))
+
+		if opts.TargetApp != "" && !strings.Contains(name, strings.ToLower(opts.TargetApp)) && !strings.Contains(base, strings.ToLower(opts.TargetApp)) {
 			continue
 		}
+
+		if len(opts.TargetApps) > 0 {
+			matched := false
+			for _, p := range opts.TargetApps {
+				p = strings.ToLower(strings.TrimSpace(p))
+				if p != "" && (strings.Contains(name, p) || strings.Contains(base, p)) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+
+		if len(opts.ExcludeApps) > 0 {
+			excluded := false
+			for _, p := range opts.ExcludeApps {
+				p = strings.ToLower(strings.TrimSpace(p))
+				if p != "" && (strings.Contains(name, p) || strings.Contains(base, p)) {
+					excluded = true
+					break
+				}
+			}
+			if excluded {
+				continue
+			}
+		}
+
 		targetApps = append(targetApps, app)
 	}
 

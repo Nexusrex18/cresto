@@ -9,6 +9,7 @@ import (
 	"github.com/Nexusrex18/cresto/internal/classifier"
 	"github.com/Nexusrex18/cresto/internal/diff"
 	"github.com/Nexusrex18/cresto/internal/discovery"
+	"github.com/Nexusrex18/cresto/internal/tmux"
 	"github.com/spf13/cobra"
 )
 
@@ -29,8 +30,9 @@ var diffCmd = &cobra.Command{
 
 		scanner := discovery.NewScannerWithProcRoot("/proc")
 		engine := classifier.NewEngine()
+		tmuxAdapter := tmux.NewAdapter()
 
-		delta, err := diff.CompareWorkspace(ctx, saved, scanner, engine)
+		delta, err := diff.CompareWorkspace(ctx, saved, scanner, engine, tmuxAdapter)
 		if err != nil {
 			return err
 		}

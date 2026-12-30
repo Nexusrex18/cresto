@@ -16,8 +16,9 @@ import (
 )
 
 var (
-	targetApp string
-	dryRun    bool
+	restoreOnlyApps    []string
+	restoreExcludeApps []string
+	dryRun             bool
 )
 
 var restoreCmd = &cobra.Command{
@@ -34,15 +35,23 @@ var restoreCmd = &cobra.Command{
 			return fmt.Errorf("could not load workspace %q: %w", wsName, err)
 		}
 
+		// 2. Filter apps if --app or --exclude are specified
+		if len(restoreOnlyApps) > 0 || len(restoreExcludeApps) > 0 {
+			ws.Apps = filterEntries(ws.Apps, restoreOnlyApps, restoreExcludeApps)
+			if len(ws.Apps) == 0 {
+				return fmt.Errorf("no applications matched the selection; restore aborted")
+			}
+		}
+
 		registry := relaunch.NewDefaultRegistry()
 
-		// 2. Handle --dry-run
+		// 3. Handle --dry-run
 		if dryRun {
-			orchestrator.PrintDryRunPlan(ws, registry, dbStore, targetApp)
+			orchestrator.PrintDryRunPlan(ws, registry, dbStore, "")
 			return nil
 		}
 
-		// 3. Connect to Privileged Helper if CRIU apps are present
+		// 4. Connect to Privileged Helper if CRIU apps are present
 		hasCRIU := false
 		for _, app := range ws.Apps {
 			if app.RestoreMode == types.RestoreModeCRIU {
@@ -72,7 +81,6 @@ var restoreCmd = &cobra.Command{
 		opts := orchestrator.RestoreOptions{
 			DryRun:      false,
 			TimeoutSecs: 30,
-			TargetApp:   targetApp,
 			OnOutcome: func(app types.AppEntry, outcome types.RestoreOutcome) {
 				orchestrator.PrintOutcomeLine(app, outcome)
 			},
@@ -89,7 +97,8 @@ var restoreCmd = &cobra.Command{
 }
 
 func init() {
-	restoreCmd.Flags().StringVar(&targetApp, "app", "", "Only restore a specific application by name")
+	restoreCmd.Flags().StringSliceVar(&restoreOnlyApps, "app", nil, "Only restore applications matching these names (can be repeated)")
+	restoreCmd.Flags().StringSliceVar(&restoreExcludeApps, "exclude", nil, "Exclude applications matching these names (can be repeated)")
 	restoreCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview restore plan without executing any changes")
 	rootCmd.AddCommand(restoreCmd)
 }

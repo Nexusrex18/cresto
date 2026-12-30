@@ -44,10 +44,12 @@ func (b *BrowserPlugin) BuildCommand(entry *types.AppEntry) (*exec.Cmd, error) {
 
 	// Chromium-based browsers: --restore-last-session triggers tab recovery.
 	args := []string{"--restore-last-session"}
-	for _, arg := range entry.Argv[1:] {
-		if strings.HasPrefix(arg, "--user-data-dir=") ||
-			strings.HasPrefix(arg, "--profile-directory=") {
-			args = append(args, arg)
+	if len(entry.Argv) > 1 {
+		for _, arg := range entry.Argv[1:] {
+			if strings.HasPrefix(arg, "--user-data-dir=") ||
+				strings.HasPrefix(arg, "--profile-directory=") {
+				args = append(args, arg)
+			}
 		}
 	}
 	cmd := exec.Command(entry.ExePath, args...)

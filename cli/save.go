@@ -18,11 +18,17 @@ import (
 	"github.com/Nexusrex18/cresto/internal/discovery"
 	"github.com/Nexusrex18/cresto/internal/types"
 	"github.com/Nexusrex18/cresto/internal/tmux"
+	"github.com/Nexusrex18/cresto/tui"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
-var saveTags []string
+var (
+	saveTags        []string
+	saveInteractive bool
+	saveOnlyApps    []string
+	saveExcludeApps []string
+)
 
 var saveCmd = &cobra.Command{
 	Use:   "save [name]",
@@ -182,6 +188,63 @@ var saveCmd = &cobra.Command{
 			fmt.Println("ℹ️ No active tmux sessions found.")
 		}
 
+		// ── Selective Save ──────────────────────────────────────────────
+		selectionActive := saveInteractive || len(saveOnlyApps) > 0 || len(saveExcludeApps) > 0
+
+		if selectionActive {
+			if saveInteractive {
+				// Build list of user-facing apps for the interactive selector
+				var eligible []types.AppEntry
+				for _, e := range entries {
+					if isUserFacingApp(e) {
+						eligible = append(eligible, e)
+					}
+				}
+
+				// Pre-filter the interactive list if --app or --exclude was specified
+				if len(saveOnlyApps) > 0 || len(saveExcludeApps) > 0 {
+					eligible = filterEntries(eligible, saveOnlyApps, saveExcludeApps)
+				}
+
+				if len(eligible) == 0 {
+					return fmt.Errorf("no eligible applications matched the pre-filter to select from")
+				}
+
+				selected, err := tui.RunAppSelector(eligible)
+				if err != nil {
+					return fmt.Errorf("interactive selection failed: %w", err)
+				}
+				if selected == nil {
+					fmt.Println("Save cancelled.")
+					return nil
+				}
+
+				entries = selected
+			} else {
+				// Non-interactive flag-based filtering
+				entries = filterEntries(entries, saveOnlyApps, saveExcludeApps)
+			}
+
+			if len(entries) == 0 {
+				return fmt.Errorf("no applications matched the selection; workspace save aborted")
+			}
+
+			// Filter tmux sessions to only those whose app entry was selected
+			selectedIDs := make(map[string]bool, len(entries))
+			for _, e := range entries {
+				selectedIDs[e.ID] = true
+			}
+			var filteredTmux []types.TmuxSessionData
+			for _, s := range tmuxSessions {
+				if selectedIDs[s.AppEntryID] {
+					filteredTmux = append(filteredTmux, s)
+				}
+			}
+			tmuxSessions = filteredTmux
+
+			fmt.Printf("Selected %d of the discovered applications.\n", len(entries))
+		}
+
 		ws.Apps = entries
 
 		// 4. Persistence
@@ -250,7 +313,60 @@ var saveCmd = &cobra.Command{
 	},
 }
 
+// cleanPatterns trims and lowercases patterns, filtering out empty entries.
+func cleanPatterns(patterns []string) []string {
+	var cleaned []string
+	for _, p := range patterns {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p != "" {
+			cleaned = append(cleaned, p)
+		}
+	}
+	return cleaned
+}
+
+// filterEntries applies --app and --exclude patterns to the entry list.
+// Matching is case-insensitive substring on DisplayName or ExePath basename.
+func filterEntries(entries []types.AppEntry, include, exclude []string) []types.AppEntry {
+	include = cleanPatterns(include)
+	exclude = cleanPatterns(exclude)
+
+	matchesAny := func(entry types.AppEntry, patterns []string) bool {
+		name := strings.ToLower(entry.DisplayName)
+		base := strings.ToLower(filepath.Base(entry.ExePath))
+		for _, p := range patterns {
+			if strings.Contains(name, p) || strings.Contains(base, p) {
+				return true
+			}
+		}
+		return false
+	}
+
+	var result []types.AppEntry
+	for _, e := range entries {
+		// If --app is specified, entry must match at least one --app pattern
+		if len(include) > 0 && !matchesAny(e, include) {
+			continue
+		}
+		// If --exclude is specified, entry must NOT match any --exclude pattern
+		if len(exclude) > 0 && matchesAny(e, exclude) {
+			continue
+		}
+		result = append(result, e)
+	}
+	return result
+}
+
+// isUserFacingApp returns false for system infrastructure daemons that should
+// not be shown in the interactive selector.
+func isUserFacingApp(e types.AppEntry) bool {
+	return e.RestoreMode != types.RestoreModeManual
+}
+
 func init() {
 	saveCmd.Flags().StringSliceVar(&saveTags, "tag", nil, "Tags to attach to workspace (can be specified multiple times)")
+	saveCmd.Flags().BoolVarP(&saveInteractive, "interactive", "i", false, "Interactively select which applications to save")
+	saveCmd.Flags().StringSliceVar(&saveOnlyApps, "app", nil, "Only save applications matching these names (can be repeated)")
+	saveCmd.Flags().StringSliceVar(&saveExcludeApps, "exclude", nil, "Exclude applications matching these names (can be repeated)")
 	rootCmd.AddCommand(saveCmd)
 }

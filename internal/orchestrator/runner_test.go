@@ -146,3 +146,64 @@ func TestOrchestrator_OrderingAndKernelFallthrough(t *testing.T) {
 		t.Errorf("expected 1 saved report in history store, got %d", len(store.savedReports))
 	}
 }
+
+func TestOrchestrator_Filtering(t *testing.T) {
+	registry := relaunch.NewDefaultRegistry()
+	store := &mockHistoryStore{}
+	orch := NewOrchestrator(nil, registry, nil, store)
+
+	ws := &types.Workspace{
+		ID:   "ws-filter-test",
+		Name: "test-workspace",
+		Apps: []types.AppEntry{
+			{ID: "app-1", DisplayName: "brave", ExePath: "/usr/bin/brave", Argv: []string{"brave"}, RestoreMode: types.RestoreModeRelaunchNative},
+			{ID: "app-2", DisplayName: "nvim", ExePath: "/usr/bin/nvim", Argv: []string{"nvim"}, RestoreMode: types.RestoreModeRelaunch},
+			{ID: "app-3", DisplayName: "discord", ExePath: "/usr/bin/discord", Argv: []string{"discord"}, RestoreMode: types.RestoreModeRelaunch},
+		},
+	}
+
+	ctx := context.Background()
+
+	t.Run("filter by TargetApps", func(t *testing.T) {
+		opts := RestoreOptions{
+			DryRun:     true,
+			TargetApps: []string{"brave", "nvim"},
+		}
+		rep, err := orch.Restore(ctx, ws, opts)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if rep.Summary.Total != 2 {
+			t.Errorf("expected 2 apps, got %d", rep.Summary.Total)
+		}
+	})
+
+	t.Run("filter by ExcludeApps", func(t *testing.T) {
+		opts := RestoreOptions{
+			DryRun:      true,
+			ExcludeApps: []string{"discord"},
+		}
+		rep, err := orch.Restore(ctx, ws, opts)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if rep.Summary.Total != 2 {
+			t.Errorf("expected 2 apps, got %d", rep.Summary.Total)
+		}
+	})
+
+	t.Run("filter by TargetApps and ExcludeApps combined", func(t *testing.T) {
+		opts := RestoreOptions{
+			DryRun:      true,
+			TargetApps:  []string{"brave", "discord"},
+			ExcludeApps: []string{"discord"},
+		}
+		rep, err := orch.Restore(ctx, ws, opts)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if rep.Summary.Total != 1 {
+			t.Errorf("expected 1 app, got %d", rep.Summary.Total)
+		}
+	})
+}
